@@ -1,0 +1,88 @@
+# Default values for id0.
+
+image:
+  repository: ghcr.io/forkable-co/id0
+  # tag defaults to the chart's appVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# id0 keeps sessions in Postgres and signs tokens statelessly, so it can run more
+# than one replica — but ONLY with a stable jwt.privateKey set below (otherwise
+# each pod generates its own ephemeral key and their JWKS disagree). With the key
+# set, raise replicaCount freely.
+
+service:
+  type: ClusterIP
+  port: 8099
+
+# --- Token signing (JWT / JWKS) -------------------------------------------------
+# id0 signs identity tokens apps validate against the JWKS it publishes.
+jwt:
+  # A PKCS#8 RSA private key (PEM). REQUIRED for replicaCount > 1 and for tokens to
+  # survive a restart. Leave empty only for a single-replica trial, where id0
+  # generates an ephemeral key at startup. Generate one with:
+  #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+  privateKey: ""
+  issuer: id0
+  audience: 0-suite
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: id0.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# --- Database -------------------------------------------------------------------
+# id0 MUST connect as a NOSUPERUSER role or Postgres RLS (tenant isolation) is
+# silently bypassed.
+postgresql:
+  # Bundle a single-instance Postgres in the release (turnkey self-host). Set to
+  # false and use externalDatabase for production / managed Postgres.
+  enabled: true
+  image: postgres:18
+  # Superuser used only to bootstrap + create the app role (not by id0 itself).
+  superuserPassword: ""   # REQUIRED when enabled (no default — it's a secret)
+  database: id0
+  # The NOSUPERUSER role id0 connects as (created by the init script).
+  appUser: id0_app
+  appPassword: ""         # REQUIRED when enabled (no default — it's a secret)
+  storage:
+    size: 8Gi
+    storageClassName: ""
+
+externalDatabase:
+  # Used when postgresql.enabled is false. Point at a NOSUPERUSER role.
+  # e.g. postgres://id0_app:...@db.example.org:5432/id0
+  url: ""
+
+# Extra env for the server (e.g. MAX_CONNECTIONS is set from here).
+env:
+  MAX_CONNECTIONS: "10"
+
+podSecurityContext:
+  fsGroup: 10001
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

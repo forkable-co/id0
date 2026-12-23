@@ -1,0 +1,19 @@
+apiVersion: v2
+name: id0
+description: The 0-suite identity authority — users, orgs, memberships, per-org product entitlements, and the OIDC-forward token apps validate. Self-hostable (Rust · Axum · Postgres RLS).
+type: application
+# version (chart) and appVersion (image tag) are set at release time to the id0
+# version (its own line — id0 embeds no engine).
+version: 0.0.0
+appVersion: "0.0.0"
+home: https://github.com/forkable-co/id0
+sources:
+  - https://github.com/forkable-co/id0
+keywords:
+  - identity
+  - sso
+  - oidc
+  - multi-tenant
+  - self-hosted
+maintainers:
+  - name: forkable-co
