@@ -4,30 +4,21 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "id0 backend: shared identity & org service for the 0 suite (Axum + Postgres, zero-auth; issues OIDC-forward JWTs)."
+description = "id0: the suite identity-api — a thin service over Keycloak's admin REST API (orgs, members, invites, entitlements)."
 
 [[bin]]
 name = "id0-server"
 path = "src/main.rs"
 
 [dependencies]
-zero-tenant.workspace = true
 zero-http.workspace = true
-zero-auth = { workspace = true, features = ["pg"] }
-tower-sessions.workspace = true
-tower-sessions-sqlx-store.workspace = true
 axum.workspace = true
 tokio.workspace = true
-# Specified in full (not via workspace) so the `migrate` feature is on for the
-# embedded migrations; features union with other crates' sqlx to one 0.9 build.
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
+reqwest.workspace = true
+jsonwebtoken.workspace = true
 uuid.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-jsonwebtoken.workspace = true
-rsa.workspace = true
-rand.workspace = true
-base64.workspace = true

@@ -10,31 +10,25 @@ license = "MPL-2.0"
 
 [workspace.dependencies]
 # --- Platform substrate (forkable-co 0-libs) ------------------------------------
-# All pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9); a rev move
-# is its own PR (versioning.md). 0-libs is public, so CI resolves it with no token.
-zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "9eb2f49b130980ee9443ba9629b896989d741785" }
+# Pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9); a rev move is
+# its own PR (versioning.md). 0-libs is public, so CI resolves it with no token.
+# id0 is now a thin identity-api over Keycloak (identity-architecture.md): Keycloak
+# owns users/credentials/sessions/tokens, so no zero-auth/zero-tenant/DB here. Only
+# the shared HTTP error contract is reused.
 zero-http = { git = "https://github.com/forkable-co/0-libs", rev = "9eb2f49b130980ee9443ba9629b896989d741785" }
-zero-auth = { git = "https://github.com/forkable-co/0-libs", rev = "9eb2f49b130980ee9443ba9629b896989d741785" }
 
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-# tower-sessions 0.15 = the axum-0.8-compatible line (as in grid0/word0). We keep
-# zero-auth's hash/verify/lockout and inline the tiny session get/set in auth.rs.
-tower-sessions = "0.15"
-tower-sessions-sqlx-store = { version = "0.16", features = ["postgres"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# JWT (RS256) for the id0 → app session token; apps validate it statelessly against
-# the JWKS this service publishes (OIDC-forward; see docs/session-contract.md).
+# Admin REST calls to Keycloak + fetching its JWKS. rustls (no OpenSSL); no default
+# features (we don't need the cookie/gzip stack).
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Validate the caller's Keycloak access token (RS256) against Keycloak's JWKS so
+# id0's admin endpoints are gated by a real suite-admin role.
 jsonwebtoken = "9"
-# RSA keypair: generate a dev key at startup when none is configured, and derive the
-# public JWK (n, e) for the JWKS endpoint.
-rsa = { version = "0.9", features = ["pem"] }
-rand = "0.8"
-base64 = "0.22"

@@ -70,7 +70,7 @@ jobs:
             echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"
           fi
       - name: Lint
-        run: helm lint charts/id0 --set postgresql.superuserPassword=x --set postgresql.appPassword=x
+        run: helm lint charts/id0 --set keycloak.url=http://kc:8080 --set keycloak.adminClientSecret=x
       - name: Package
         run: |
           helm package charts/id0 \
