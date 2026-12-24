@@ -98,3 +98,5 @@ in each app / the gateway).
 - `docker compose up -d` brings up a local Keycloak with the suite realm for dev.
 
 **`unsafe`** is not used; `#![forbid(unsafe_code)]` applies.
+
+<!-- 0-contrib:end -->
