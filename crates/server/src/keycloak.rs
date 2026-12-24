@@ -289,6 +289,24 @@ impl Keycloak {
         Self::ok(resp, "add member").await?;
         Ok(user_id)
     }
+
+    /// Remove a user's membership of an organization (does not delete the user).
+    pub async fn remove_member(&self, org_id: &str, user_id: &str) -> Result<(), AppError> {
+        let url = format!("{}/organizations/{org_id}/members/{user_id}", self.admin_base());
+        let resp = self.req(reqwest::Method::DELETE, &url).await?.send().await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("remove member: {e}")))?;
+        Self::ok(resp, "remove member").await?;
+        Ok(())
+    }
+
+    /// Delete an organization.
+    pub async fn delete_org(&self, id: &str) -> Result<(), AppError> {
+        let url = format!("{}/organizations/{id}", self.admin_base());
+        let resp = self.req(reqwest::Method::DELETE, &url).await?.send().await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("delete org: {e}")))?;
+        Self::ok(resp, "delete org").await?;
+        Ok(())
+    }
 }
 
 /// Extract the created resource's id from a 201's `Location` header.
