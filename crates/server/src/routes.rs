@@ -6,6 +6,7 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Path, Request, State},
+    http::StatusCode,
     http::header::AUTHORIZATION,
     middleware::{self, Next},
     response::Response,
@@ -28,9 +29,10 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/v1/orgs", get(list_orgs).post(create_org))
-        .route("/v1/orgs/{id}", get(get_org))
+        .route("/v1/orgs/{id}", get(get_org).delete(delete_org))
         .route("/v1/orgs/{id}/entitlements", put(set_entitlements))
         .route("/v1/orgs/{id}/members", get(list_members).post(add_member))
+        .route("/v1/orgs/{id}/members/{user_id}", axum::routing::delete(remove_member))
         .layer(middleware::from_fn_with_state(state.clone(), require_admin));
     Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -117,4 +119,17 @@ async fn add_member(
     }
     let user_id = s.kc.add_member(&id, b.email.trim(), b.name.as_deref()).await?;
     Ok(Json(serde_json::json!({ "id": user_id })))
+}
+
+async fn delete_org(State(s): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+    s.kc.delete_org(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(
+    State(s): State<AppState>,
+    Path((id, user_id)): Path<(String, String)>,
+) -> Result<StatusCode, AppError> {
+    s.kc.remove_member(&id, &user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
