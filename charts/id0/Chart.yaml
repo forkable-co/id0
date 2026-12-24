@@ -1,6 +1,6 @@
 apiVersion: v2
 name: id0
-description: The 0-suite identity authority — users, orgs, memberships, per-org product entitlements, and the OIDC-forward token apps validate. Self-hostable (Rust · Axum · Postgres RLS).
+description: The 0-suite identity-api — a thin service over Keycloak's admin REST API (orgs, members, invites, per-org product entitlements). Stateless (Rust · Axum).
 type: application
 # version (chart) and appVersion (image tag) are set at release time to the id0
 # version (its own line — id0 embeds no engine).

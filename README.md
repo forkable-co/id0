@@ -1,61 +1,78 @@
 # id0
 
-The 0 suite's **shared identity & org service**. It owns the canonical users, orgs,
-memberships and per-org **product entitlements**, and mints the OIDC-forward token
-every app validates to learn who the caller is and which org/products they have — so
-a customer running a chosen subset of the suite (say care0 + word0) gets **one
-sign-in, one org directory, and a shell to move between products**.
+The 0 suite's **identity-api** — a thin service over [Keycloak](https://www.keycloak.org/)'s
+admin REST API. Keycloak is the identity engine (users, credentials, login, the
+account/admin consoles, **Organizations**, IdP brokering/SCIM); id0 exposes the
+suite-shaped operations the admin console needs and owns per-org **product
+entitlements**. So a customer running a chosen subset of the suite (say care0 +
+word0) gets one sign-in, one org directory, and a shell to move between products.
+
+id0 holds **no identity data of its own** — orgs, users and entitlements live in
+Keycloak (entitlements as an Organization attribute). It is stateless and scales
+freely.
 
 Part of [forkable-co](https://github.com/forkable-co). Suite design:
-[0-contrib `docs/platform-identity-and-shell.md`](https://github.com/forkable-co/0-contrib/blob/main/docs/platform-identity-and-shell.md).
-App-side contract: [`docs/session-contract.md`](docs/session-contract.md).
-
-## Status
-
-Minimal scaffold (Phase 0): password login over the org directory + a signed
-RS256 session token with a published JWKS. Federated SSO (SAML/OIDC in), SCIM, and
-an admin console are later phases.
+[0-contrib `docs/identity-architecture.md`](https://github.com/forkable-co/0-contrib/blob/main/docs/identity-architecture.md).
+The token the apps validate: [`docs/token-contract.md`](docs/token-contract.md).
 
 ## Stack
 
-Rust backend (`crates/server`: Axum + SQLx + Postgres with Row-Level Security;
-`zero-auth`/`zero-tenant`/`zero-http` from 0-libs). Tokens are RS256 JWTs
-(`jsonwebtoken`); the public JWK is derived at startup for the JWKS endpoint.
+Rust backend (`crates/server`: Axum; `reqwest` to Keycloak's admin REST API;
+`jsonwebtoken` to validate the caller's Keycloak token against the realm JWKS;
+`zero-http` from 0-libs for the shared error contract). No database.
+
+## Keycloak client it needs
+
+id0 authenticates to Keycloak as a confidential **service-account** client
+(`client_credentials`). That client must have:
+
+- `serviceAccountsEnabled`, and the service account granted the `realm-management`
+  role **`realm-admin`**;
+- the **`kc-admin-api`** client scope as a default scope — **required by Keycloak
+  26.x**; without it the admin REST API returns 401 even with full realm-admin
+  roles (it supplies the admin-resource audience + scope the API checks).
+
+The suite realm template provisions this client; see the umbrella / the suite
+`keycloak/` for realm-as-code.
 
 ## Run it locally
 
 ```sh
-docker compose up -d                     # Postgres + the NOSUPERUSER id0_app role
-cp .env.example .env
-DATABASE_URL=postgres://id0_app:id0_app@127.0.0.1:5432/id0 cargo run -p id0-server
-```
-
-Then:
-
-```sh
-# create an org + its first user, start a session (saves the cookie)
-curl -sc jar -X POST localhost:8099/v1/auth/signup -H 'content-type: application/json' \
-  -d '{"email":"a@example.test","display_name":"A","password":"password123","org_name":"Acme"}'
-
-curl -sb jar localhost:8099/v1/auth/me                 # identity + org + entitlements
-curl -sb jar -X POST localhost:8099/v1/session/token   # the JWT an app validates
-curl -s  localhost:8099/.well-known/jwks.json          # the key to validate it with
+docker compose up -d        # a Keycloak with the suite realm imported (:8080)
+# provision the admin client + a suite-admin caller (see RELEASING.md), then:
+KEYCLOAK_URL=http://127.0.0.1:8080 KEYCLOAK_REALM=forkable \
+  KEYCLOAK_ADMIN_CLIENT_ID=id0-admin KEYCLOAK_ADMIN_CLIENT_SECRET=... \
+  cargo run -p id0-server
 ```
 
 ## Endpoints
 
+Every `/v1` route requires a caller token from the realm carrying the admin realm
+role (`ID0_ADMIN_ROLE`, default `suite-admin`). `/health` is open.
+
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/v1/auth/signup` | create an org + first (admin) user; seed entitlements; start a session |
-| POST | `/v1/auth/login` | email + password → session |
-| POST | `/v1/auth/logout` | clear the session |
-| GET  | `/v1/auth/me` | current identity, org, role, entitlements |
-| POST | `/v1/session/token` | mint the signed token apps validate |
-| GET  | `/.well-known/jwks.json` | the public key for token validation |
+| GET  | `/health` | liveness |
+| GET  | `/v1/orgs` | list organizations (with entitlements) |
+| POST | `/v1/orgs` | create an organization `{name, entitlements[]}` |
+| GET  | `/v1/orgs/{id}` | get one organization |
+| PUT  | `/v1/orgs/{id}/entitlements` | set the org's product entitlements |
+| GET  | `/v1/orgs/{id}/members` | list members |
+| POST | `/v1/orgs/{id}/members` | create a user and add them `{email, name?}` |
+
+## Configuration (environment)
+
+| Var | Required | Meaning |
+|-----|----------|---------|
+| `KEYCLOAK_URL` | yes | Keycloak base URL, no trailing slash |
+| `KEYCLOAK_REALM` | yes | the realm id0 administers |
+| `KEYCLOAK_ADMIN_CLIENT_ID` | yes | the service-account client |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | yes | its secret |
+| `ID0_ADMIN_ROLE` | no (`suite-admin`) | realm role a caller must hold |
+| `BIND_ADDR` | no (`127.0.0.1:8099`) | listen address |
 
 ## Commands
 
-- `cargo clippy --all-targets -- -D warnings` · `cargo test` · `cargo test -- --ignored`
-  (DB-backed tests, against a Postgres service — `docker compose up -d`).
+- `cargo clippy --all-targets -- -D warnings` · `cargo build -p id0-server`
 
 MPL-2.0.

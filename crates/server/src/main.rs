@@ -1,22 +1,20 @@
-//! id0 backend — the shared identity & org service for the 0 suite.
+//! id0 — the suite identity-api.
 //!
-//! Owns the canonical users, orgs, memberships and per-org product entitlements,
-//! and mints the OIDC-forward JWT that every app validates (against the JWKS this
-//! service publishes) to learn who the caller is and which org/products they have.
-//! Apps keep only a projection — identity policy lives here. See
-//! `docs/session-contract.md`.
+//! A thin service over Keycloak's admin REST API. Keycloak owns users, credentials,
+//! sessions and tokens; id0 exposes the suite-shaped operations the admin console
+//! needs — create/list Organizations (tenants), manage members and invites, and set
+//! each org's product entitlements (stored as a Keycloak Organization attribute, so
+//! they ride the access token the apps already read). See
+//! 0-contrib `docs/identity-architecture.md`.
 #![forbid(unsafe_code)]
 
 mod auth;
 mod config;
 mod error;
+mod keycloak;
 mod routes;
-mod token;
 
 use std::sync::Arc;
-
-use anyhow::Context;
-use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -28,40 +26,27 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cfg = config::Config::from_env()?;
+    let issuer = cfg.realm_issuer();
 
-    if cfg.jwt.private_key_pem.is_none() {
-        tracing::warn!(
-            "ID0_JWT_PRIVATE_KEY_PEM not set: generating an EPHEMERAL dev signing key. \
-             Tokens won't survive a restart or validate across replicas — set a stable \
-             key in production."
-        );
-    }
-    let signer = Arc::new(token::Signer::new(
-        cfg.jwt.private_key_pem.as_deref(),
-        cfg.jwt.issuer.clone(),
-        cfg.jwt.audience.clone(),
-        cfg.jwt.ttl_secs,
+    let kc = Arc::new(keycloak::Keycloak::new(
+        cfg.keycloak_url.clone(),
+        cfg.realm.clone(),
+        cfg.admin_client_id.clone(),
+        cfg.admin_client_secret.clone(),
     )?);
 
-    let pool = PgPoolOptions::new()
-        .max_connections(cfg.max_connections)
-        .connect(&cfg.database_url)
-        .await
-        .context("connecting to Postgres")?;
+    let verifier = Arc::new(auth::Verifier::fetch(&issuer, cfg.admin_role.clone()).await?);
+    tracing::info!(
+        "id0 identity-api ready: realm {} at {} (admin role '{}')",
+        cfg.realm,
+        cfg.keycloak_url,
+        cfg.admin_role
+    );
 
-    sqlx::migrate!("./migrations")
-        .run(&pool)
-        .await
-        .context("running migrations")?;
+    let app = routes::router(routes::AppState { kc, verifier });
 
-    let sessions = routes::session_layer(&pool, cfg.secure_cookies).await?;
-    let app = routes::router(pool, signer, sessions);
-
-    let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
-        .await
-        .with_context(|| format!("binding {}", cfg.bind_addr))?;
+    let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!("id0-server listening on http://{}", cfg.bind_addr);
-
-    axum::serve(listener, app).await.context("server error")?;
+    axum::serve(listener, app).await?;
     Ok(())
 }

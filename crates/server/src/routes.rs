@@ -1,80 +1,120 @@
-//! HTTP routes.
-//!
-//! `/v1/auth/*` is session-based authentication over the org directory.
-//! `/v1/session/token` mints the signed token apps validate; `/.well-known/jwks.json`
-//! publishes the key they validate it with. All identity state lives in Postgres;
-//! the tenant-scoped tables (memberships, entitlements) are reached through
-//! `zero_tenant::begin_tenant` so row-level security scopes them by org.
+//! HTTP surface of the identity-api. Every `/v1` route is gated by `require_admin`
+//! (a valid Keycloak token carrying the admin realm role); `/health` is open.
 
-use anyhow::Context;
-use axum::extract::State;
-use axum::response::Json;
-use axum::routing::{get, post};
-use axum::Router;
-use sqlx::PgPool;
 use std::sync::Arc;
-use tower_sessions::{ExpiredDeletion, SessionManagerLayer};
-use tower_sessions_sqlx_store::PostgresStore;
 
-use crate::token::Signer;
+use axum::{
+    Json, Router,
+    extract::{Path, Request, State},
+    http::header::AUTHORIZATION,
+    middleware::{self, Next},
+    response::Response,
+    routing::{get, put},
+};
+use serde::Deserialize;
+
+use crate::{
+    auth::Verifier,
+    error::AppError,
+    keycloak::{Keycloak, Member, Org},
+};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: PgPool,
-    /// Signs session tokens and publishes the JWKS. Built once at startup.
-    pub signer: Arc<Signer>,
+    pub kc: Arc<Keycloak>,
+    pub verifier: Arc<Verifier>,
 }
 
-/// Build the session-manager layer over a Postgres-backed store.
-///
-/// Sessions live in Postgres (its own `tower_sessions.session` table), so a login
-/// survives a restart and is shared across replicas. The table holds only session
-/// id → payload (no tenant data), so it needs no RLS.
-pub async fn session_layer(
-    pool: &PgPool,
-    secure_cookies: bool,
-) -> anyhow::Result<SessionManagerLayer<PostgresStore>> {
-    let store = PostgresStore::new(pool.clone());
-    store
-        .migrate()
-        .await
-        .context("creating the session store table")?;
-
-    // One best-effort expiry sweep per process; the delete is idempotent, so
-    // overlapping sweeps across replicas are harmless.
-    let reaper = store.clone();
-    tokio::spawn(async move {
-        if let Err(e) = reaper
-            .continuously_delete_expired(tokio::time::Duration::from_secs(600))
-            .await
-        {
-            tracing::warn!("session store expiry sweep stopped: {e}");
-        }
-    });
-
-    Ok(SessionManagerLayer::new(store).with_secure(secure_cookies))
-}
-
-pub fn router(
-    pool: PgPool,
-    signer: Arc<Signer>,
-    sessions: SessionManagerLayer<PostgresStore>,
-) -> Router {
-    let state = AppState { pool, signer };
-
+pub fn router(state: AppState) -> Router {
+    let protected = Router::new()
+        .route("/v1/orgs", get(list_orgs).post(create_org))
+        .route("/v1/orgs/{id}", get(get_org))
+        .route("/v1/orgs/{id}/entitlements", put(set_entitlements))
+        .route("/v1/orgs/{id}/members", get(list_members).post(add_member))
+        .layer(middleware::from_fn_with_state(state.clone(), require_admin));
     Router::new()
         .route("/health", get(|| async { "ok" }))
-        .route("/v1/auth/signup", post(crate::auth::signup))
-        .route("/v1/auth/login", post(crate::auth::login))
-        .route("/v1/auth/logout", post(crate::auth::logout))
-        .route("/v1/auth/me", get(crate::auth::me))
-        .route("/v1/session/token", post(crate::auth::issue_token))
-        .route("/.well-known/jwks.json", get(jwks))
-        .layer(sessions)
+        .merge(protected)
         .with_state(state)
 }
 
-/// The public JWKS an app fetches to validate id0 tokens.
-async fn jwks(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(state.signer.jwks())
+async fn require_admin(
+    State(state): State<AppState>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    let header = req
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(AppError::Unauthorized)?;
+    let admin = state.verifier.authorize(header)?;
+    tracing::debug!(caller = %admin.sub, "authorized admin request");
+    req.extensions_mut().insert(admin);
+    Ok(next.run(req).await)
+}
+
+async fn list_orgs(State(s): State<AppState>) -> Result<Json<Vec<Org>>, AppError> {
+    Ok(Json(s.kc.list_orgs().await?))
+}
+
+#[derive(Deserialize)]
+struct CreateOrg {
+    name: String,
+    #[serde(default)]
+    entitlements: Vec<String>,
+}
+
+async fn create_org(
+    State(s): State<AppState>,
+    Json(b): Json<CreateOrg>,
+) -> Result<Json<Org>, AppError> {
+    if b.name.trim().is_empty() {
+        return Err(AppError::BadRequest("name is required"));
+    }
+    let id = s.kc.create_org(b.name.trim(), &b.entitlements).await?;
+    Ok(Json(s.kc.get_org(&id).await?))
+}
+
+async fn get_org(State(s): State<AppState>, Path(id): Path<String>) -> Result<Json<Org>, AppError> {
+    Ok(Json(s.kc.get_org(&id).await?))
+}
+
+#[derive(Deserialize)]
+struct SetEntitlements {
+    entitlements: Vec<String>,
+}
+
+async fn set_entitlements(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<SetEntitlements>,
+) -> Result<Json<Org>, AppError> {
+    Ok(Json(s.kc.set_entitlements(&id, &b.entitlements).await?))
+}
+
+async fn list_members(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Member>>, AppError> {
+    Ok(Json(s.kc.list_members(&id).await?))
+}
+
+#[derive(Deserialize)]
+struct AddMember {
+    email: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+async fn add_member(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<AddMember>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    if b.email.trim().is_empty() {
+        return Err(AppError::BadRequest("email is required"));
+    }
+    let user_id = s.kc.add_member(&id, b.email.trim(), b.name.as_deref()).await?;
+    Ok(Json(serde_json::json!({ "id": user_id })))
 }

@@ -1,18 +1,28 @@
+# Local dev: a Keycloak with the suite realm imported, for running id0 against.
+#
+#   docker compose up -d
+#   # then provision the admin client + a suite-admin caller (see RELEASING.md),
+#   # and run: KEYCLOAK_URL=http://127.0.0.1:8080 KEYCLOAK_REALM=forkable \
+#   #   KEYCLOAK_ADMIN_CLIENT_ID=id0-admin KEYCLOAK_ADMIN_CLIENT_SECRET=... \
+#   #   cargo run -p id0-server
+#
+# The import dir must contain ONLY realm JSON(s); Keycloak imports every .json there.
 services:
-  postgres:
-    image: postgres:18
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--features=organization", "--import-realm"]
     environment:
-      POSTGRES_USER: id0
-      POSTGRES_PASSWORD: id0
-      POSTGRES_DB: id0
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME_STRICT: "false"
     ports:
-      - "5432:5432"
+      - "8080:8080"
     volumes:
-      # Runs once on first init (as the superuser) to create the NOSUPERUSER app
-      # role the server connects as, so RLS is enforced.
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      # Point this at a dir holding only the suite realm template (from the suite
+      # repo: keycloak/realm/forkable-realm.json).
+      - ./dev/realm:/opt/keycloak/data/import:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U id0 -d id0"]
-      interval: 2s
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/8080"]
+      interval: 5s
       timeout: 3s
-      retries: 20
+      retries: 30

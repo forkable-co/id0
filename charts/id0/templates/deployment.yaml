@@ -28,27 +28,22 @@ spec:
           env:
             - name: BIND_ADDR
               value: "0.0.0.0:8099"
-            - name: ID0_ISSUER
-              value: {{ .Values.jwt.issuer | quote }}
-            - name: ID0_AUDIENCE
-              value: {{ .Values.jwt.audience | quote }}
+            - name: KEYCLOAK_URL
+              value: {{ required "keycloak.url is required" .Values.keycloak.url | quote }}
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: KEYCLOAK_ADMIN_CLIENT_ID
+              value: {{ .Values.keycloak.adminClientId | quote }}
+            - name: ID0_ADMIN_ROLE
+              value: {{ .Values.keycloak.adminRole | quote }}
+            - name: KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "id0.fullname" . }}
+                  key: KEYCLOAK_ADMIN_CLIENT_SECRET
             {{- range $k, $v := .Values.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
-            {{- end }}
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "id0.fullname" . }}
-                  key: DATABASE_URL
-            {{- if .Values.jwt.privateKey }}
-            # A stable signing key: required for more than one replica (the JWKS
-            # must be identical across pods) and so tokens survive a restart.
-            - name: ID0_JWT_PRIVATE_KEY_PEM
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "id0.fullname" . }}
-                  key: ID0_JWT_PRIVATE_KEY_PEM
             {{- end }}
           readinessProbe:
             httpGet:

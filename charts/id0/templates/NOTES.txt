@@ -1,27 +1,16 @@
-id0 {{ .Chart.AppVersion }} is deploying.
+id0 {{ .Chart.AppVersion }} is deploying — the suite identity-api over Keycloak.
 
-{{- if .Values.postgresql.enabled }}
+id0 administers realm "{{ .Values.keycloak.realm }}" at {{ .Values.keycloak.url }}
+as client "{{ .Values.keycloak.adminClientId }}" (client_credentials). It holds no
+data of its own; orgs, users and entitlements live in Keycloak.
 
-A single-instance PostgreSQL is bundled (postgresql.enabled=true). For production,
-prefer a managed/HA database: set postgresql.enabled=false and externalDatabase.url
-to a NOSUPERUSER role.
-{{- else }}
-
-Using the external database you configured. Ensure the URL points at a NOSUPERUSER
-role, or Postgres RLS (tenant isolation) is bypassed.
-{{- end }}
-
-id0 is an API (no web UI — the suite shell lives in each app / the gateway). Reach it:
+It is an API (no web UI — the suite shell lives in each app / the gateway). Reach it:
 {{- if .Values.ingress.enabled }}
-  http(s)://{{ (first .Values.ingress.hosts).host }}/.well-known/jwks.json  (the key apps validate tokens with)
+  http(s)://{{ (first .Values.ingress.hosts).host }}/health
 {{- else }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "id0.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
-  then: curl http://localhost:{{ .Values.service.port }}/.well-known/jwks.json
+  then: curl http://localhost:{{ .Values.service.port }}/health
 {{- end }}
 
-{{- if not .Values.jwt.privateKey }}
-
-WARNING: no jwt.privateKey set — id0 is signing with an EPHEMERAL key that changes
-on restart and differs per pod. Set jwt.privateKey (and keep replicaCount=1) for a
-trial; set it for any real deployment.
-{{- end }}
+Its /v1 endpoints require a caller token from the same realm carrying the
+"{{ .Values.keycloak.adminRole }}" realm role.

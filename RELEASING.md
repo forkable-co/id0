@@ -7,8 +7,7 @@ id0 ships **versioned releases** with a published Docker image and Helm chart.
 id0 uses semver `vMAJOR.MINOR.PATCH` on **its own line** — unlike grid0/word0 it
 embeds no engine, so nothing external pins its minor. Bump `PATCH` for fixes,
 `MINOR` for backward-compatible features (new endpoints, claims), `MAJOR` for a
-breaking change to the token/session contract apps depend on
-(`docs/session-contract.md`).
+breaking change to the token contract apps depend on (`docs/token-contract.md`).
 
 ## Cutting a release (maintainers)
 
@@ -33,27 +32,23 @@ and lints/packages the chart, so packaging breakage is caught before a tag.
 
 ```bash
 helm install id0 oci://ghcr.io/forkable-co/charts/id0 --version 0.1.0 \
-  --set postgresql.superuserPassword=<pick-one> \
-  --set postgresql.appPassword=<pick-one> \
-  --set-file jwt.privateKey=id0-signing-key.pem
-# production: use a managed DB instead of the bundled Postgres —
-#   --set postgresql.enabled=false --set externalDatabase.url=postgres://id0_app:...@host/id0
+  --set keycloak.url=http://keycloak:8080 \
+  --set keycloak.realm=forkable \
+  --set keycloak.adminClientSecret=<the id0-admin client secret>
 ```
 
-Generate the signing key once with
-`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 > id0-signing-key.pem`.
-It is a **secret** — keep it out of version control; apps validate tokens against
-the matching public key id0 publishes at `/.well-known/jwks.json`.
+id0 is **stateless** — no database. It administers the Keycloak realm named above as
+the `keycloak.adminClientId` client (default `id0-admin`), which the suite realm
+template provisions with a service account holding `realm-admin` **and** the
+`kc-admin-api` client scope (Keycloak 26.x needs the scope, or the admin API 401s).
+Set `keycloak.adminClientSecret` to that client's secret (a secret — keep it out of
+version control). Being stateless, id0 scales to any `replicaCount`.
 
-The bundled Postgres creates a **NOSUPERUSER** `id0_app` role that id0 connects as,
-so RLS (tenant isolation) is enforced; an external DB URL must likewise point at a
-NOSUPERUSER role.
-
-With `jwt.privateKey` set, id0 can run **more than one replica** (sessions are in
-Postgres and signing is stateless). Without it, id0 signs with an ephemeral per-pod
-key — keep `replicaCount: 1` and expect tokens to reset on restart.
+In the suite umbrella, `keycloak.url` points at the bundled Keycloak and the secret
+is wired from the shared secret.
 
 ## Not yet
 
 - Multi-arch images (amd64 only today).
-- Federated SSO (SAML/OIDC in), SCIM, admin console — later phases.
+- A suite admin UI over these endpoints; invite emails; per-org IdP brokering/SCIM
+  configuration — later phases.

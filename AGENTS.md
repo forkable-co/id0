@@ -62,36 +62,39 @@ database/migrations, tests, releases, naming/routes, dependency pins, i18n or ac
 
 ## This repository — id0
 
-id0 is the 0 suite's **shared identity & org service**: it owns the canonical users,
-orgs, memberships and per-org product entitlements, and mints the OIDC-forward token
-(RS256 JWT + published JWKS) every app validates to learn who the caller is and which
-org/products they have. Apps keep only a projection — identity policy lives here. See
-`docs/session-contract.md` and 0-contrib `docs/platform-identity-and-shell.md`.
+id0 is the 0 suite's **identity-api**: a thin service over
+[Keycloak](https://www.keycloak.org/)'s admin REST API. Keycloak is the identity
+engine (users, credentials, login, account/admin consoles, Organizations, IdP
+brokering/SCIM); id0 exposes the suite-shaped operations the admin console needs and
+owns per-org **product entitlements** (stored as a Keycloak Organization attribute,
+so they ride the access token the apps already read). id0 holds **no identity data
+of its own** and no database — it is stateless. See `docs/token-contract.md` and
+0-contrib `docs/identity-architecture.md`.
 
-**Stack.** Rust backend (`crates/server`: Axum + SQLx + Postgres with Row-Level
-Security; `zero-auth`/`zero-tenant`/`zero-http` from 0-libs). Tokens are RS256 JWTs
-(`jsonwebtoken`); the public JWK is derived at startup for `/.well-known/jwks.json`.
-No frontend yet (the suite shell lives in 0-ui).
+**Stack.** Rust backend (`crates/server`: Axum; `reqwest` to Keycloak's admin REST
+API; `jsonwebtoken` to validate the caller's Keycloak token against the realm JWKS;
+`zero-http` from 0-libs for the shared error contract). No SPA (the suite shell lives
+in each app / the gateway).
 
-**Backend conventions.**
-- `orgs` is the suite-wide tenant; an app's per-app `tenant_id` maps onto an
-  `orgs.id`. **Tenant-scoped tables (`memberships`, `entitlements`) carry RLS** keyed
-  on `app.tenant_id` (set by `zero-tenant::begin_tenant`); a `app.user_id` self-view
-  (set by `begin_as_user`) lets login find a user's orgs before one is chosen. The
-  app connects as a **NOSUPERUSER** role (`db/init/01-app-role.sql`) so RLS is never
-  bypassed.
-- `users` and `orgs` are the global directory (id0 is the authority that sees every
-  org), so they are not tenant-RLS-scoped; access to them is gated by the handlers
-  (a caller only reads their own profile / their own orgs).
-- Auth primitives come from `zero-auth` (argon2, constant-time verify, lockout);
-  signup/login and all identity *policy* live in `src/auth.rs`.
-- Migrations are embedded; every new tenant-scoped table ships its RLS policy
-  (`using (org_id = nullif(current_setting('app.tenant_id', true), '')::uuid)`).
+**Conventions.**
+- id0 authenticates to Keycloak as a confidential **service-account** client
+  (`client_credentials`, `src/keycloak.rs`); it caches the admin token until shortly
+  before expiry. That client needs the `realm-management` role `realm-admin` **and**
+  the `kc-admin-api` client scope (Keycloak 26.x requires the scope — without it the
+  admin API returns 401 even with full admin roles).
+- Every `/v1` route is gated by `require_admin` (`src/routes.rs` + `src/auth.rs`):
+  the caller's Keycloak token is validated against the realm JWKS (RS256 + issuer)
+  and must carry the admin realm role (`ID0_ADMIN_ROLE`, default `suite-admin`).
+  `/health` is open.
+- The app's error type is the shared `zero_http::AppError` (consistent HTTP error
+  shapes across the suite); Keycloak's non-2xx responses map onto it in
+  `Keycloak::ok`.
+- Config is entirely from the environment (`src/config.rs`): `KEYCLOAK_URL`,
+  `KEYCLOAK_REALM`, `KEYCLOAK_ADMIN_CLIENT_ID`, `KEYCLOAK_ADMIN_CLIENT_SECRET`,
+  `ID0_ADMIN_ROLE`, `BIND_ADDR`.
 
 **Commands.**
-- `cargo clippy --all-targets -- -D warnings` · `cargo test` · `cargo test -- --ignored`
-  (DB-backed tests, against a Postgres service — `docker compose up -d`).
+- `cargo clippy --all-targets -- -D warnings` · `cargo build -p id0-server`
+- `docker compose up -d` brings up a local Keycloak with the suite realm for dev.
 
 **`unsafe`** is not used; `#![forbid(unsafe_code)]` applies.
-
-<!-- 0-contrib:end -->

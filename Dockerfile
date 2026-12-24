@@ -20,9 +20,8 @@ RUN apt-get update \
 COPY --from=build /src/target/release/id0-server /usr/local/bin/id0-server
 USER id0
 EXPOSE 8099
-# DATABASE_URL has no default (a secret; naming.md §8) — provide it at runtime,
-# pointed at the NOSUPERUSER app role so RLS is enforced. Set ID0_JWT_PRIVATE_KEY_PEM
-# in production too; without it id0 signs with an ephemeral key generated at startup.
-ENV BIND_ADDR=0.0.0.0:8099 \
-    MAX_CONNECTIONS=10
+# id0 holds no data — it administers Keycloak. Provide at runtime (all required
+# except the role): KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_ADMIN_CLIENT_ID,
+# KEYCLOAK_ADMIN_CLIENT_SECRET (a secret), and optionally ID0_ADMIN_ROLE.
+ENV BIND_ADDR=0.0.0.0:8099
 ENTRYPOINT ["id0-server"]
