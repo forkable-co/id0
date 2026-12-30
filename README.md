@@ -1,4 +1,14 @@
-# id0
+<p align="center">
+  <img src=".github/banner.svg" alt="id0 — identity-api" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/identity--api-6366f1?style=flat-square&labelColor=6366f1" alt="identity-api">&nbsp;
+  <img src="https://img.shields.io/badge/license-MPL--2.0-2563eb?style=flat-square" alt="MPL-2.0">&nbsp;
+  <img src="https://img.shields.io/badge/deploy-self--hosted-16a34a?style=flat-square" alt="self-hosted">&nbsp;
+  <img src="https://img.shields.io/badge/stack-Rust-475569?style=flat-square" alt="Rust">&nbsp;
+  <a href="https://github.com/forkable-co/suite"><img src="https://img.shields.io/badge/%E2%AC%A2%20forkable%20suite-6366f1?style=flat-square&labelColor=0b1020" alt="part of the forkable suite"></a>
+</p>
 
 The 0 suite's **identity-api** — a thin service over [Keycloak](https://www.keycloak.org/)'s
 admin REST API. Keycloak is the identity engine (users, credentials, login, the
@@ -76,3 +86,9 @@ role (`ID0_ADMIN_ROLE`, default `suite-admin`). `/health` is open.
 - `cargo clippy --all-targets -- -D warnings` · `cargo build -p id0-server`
 
 MPL-2.0.
+
+## Part of the forkable suite
+
+`id0` is one piece of the **[forkable suite](https://github.com/forkable-co/suite)** — a self-hostable alternative to Microsoft&nbsp;365 / Google&nbsp;Workspace, built for NGOs and the social sector. One sign-in (Keycloak), one content plane (file0), your server.
+
+[suite](https://github.com/forkable-co/suite) · [gateway](https://github.com/forkable-co/gateway) · [file0](https://github.com/forkable-co/file0) · [word0](https://github.com/forkable-co/word0) · [grid0](https://github.com/forkable-co/grid0) · [pdf0](https://github.com/forkable-co/pdf0) · [plan0](https://github.com/forkable-co/plan0) · [type0](https://github.com/forkable-co/type0)
