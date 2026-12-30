@@ -17,3 +17,11 @@ keywords:
   - self-hosted
 maintainers:
   - name: forkable-co
+# Self-describing metadata the updater reads back off the registry to fill each
+# component's update card (0-contrib standards/releases.md §2). id0 is part of the
+# identity plane that issues the token the apps validate, so it *provides* the
+# token contract; it is stateless (no DB), so no migrations.
+annotations:
+  org.forkable.provides: "token-contract=v1"
+  org.forkable.migrations: "none"
+  org.forkable.provenance: "0-libs 9eb2f49"
