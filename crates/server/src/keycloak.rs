@@ -15,6 +15,9 @@ use crate::error::AppError;
 
 /// The product-entitlements attribute key on a Keycloak Organization.
 const ENTITLEMENTS_ATTR: &str = "entitlements";
+/// The user attribute holding the suite-wide language preference; the realm maps it
+/// into the `locale` token claim (a custom attribute, since Keycloak reserves `locale`).
+const LOCALE_ATTR: &str = "suiteLocale";
 
 pub struct Keycloak {
     http: reqwest::Client,
@@ -296,6 +299,32 @@ impl Keycloak {
         let resp = self.req(reqwest::Method::DELETE, &url).await?.send().await
             .map_err(|e| AppError::Internal(anyhow::anyhow!("remove member: {e}")))?;
         Self::ok(resp, "remove member").await?;
+        Ok(())
+    }
+
+    // ---- Current user ---------------------------------------------------------
+
+    /// Set a user's suite-wide language preference — the `suiteLocale` attribute the
+    /// realm maps into the `locale` token claim every app reads. Read-modify-write the
+    /// full user representation (as raw JSON) so no other attribute is clobbered.
+    pub async fn set_user_locale(&self, user_id: &str, locale: &str) -> Result<(), AppError> {
+        let url = format!("{}/users/{user_id}", self.admin_base());
+        let resp = self.req(reqwest::Method::GET, &url).await?.send().await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("get user: {e}")))?;
+        let resp = Self::ok(resp, "get user").await?;
+        let mut user: serde_json::Value = resp.json().await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("get user decode: {e}")))?;
+        match user.get_mut("attributes").and_then(|a| a.as_object_mut()) {
+            Some(attrs) => {
+                attrs.insert(LOCALE_ATTR.to_string(), json!([locale]));
+            }
+            None => {
+                user["attributes"] = json!({ LOCALE_ATTR: [locale] });
+            }
+        }
+        let resp = self.req(reqwest::Method::PUT, &url).await?.json(&user).send().await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("update user: {e}")))?;
+        Self::ok(resp, "update user locale").await?;
         Ok(())
     }
 

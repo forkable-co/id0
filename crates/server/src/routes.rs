@@ -1,5 +1,7 @@
-//! HTTP surface of the identity-api. Every `/v1` route is gated by `require_admin`
-//! (a valid Keycloak token carrying the admin realm role); `/health` is open.
+//! HTTP surface of the identity-api. The `/v1/orgs/*` admin routes are gated by
+//! `require_admin` (a valid Keycloak token carrying the admin realm role). `/health`
+//! is open, and `/v1/me/*` self-authorizes the caller (any valid realm token) to act
+//! on their own account only.
 
 use std::sync::Arc;
 
@@ -36,8 +38,42 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), require_admin));
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        // A user acting on their OWN account — any valid realm token, no admin role.
+        // The handler authorizes the caller and only ever writes their own `sub`.
+        .route("/v1/me/locale", put(set_my_locale))
         .merge(protected)
         .with_state(state)
+}
+
+#[derive(Deserialize)]
+struct SetLocale {
+    locale: String,
+}
+
+/// `PUT /v1/me/locale` — set the caller's own suite-wide language preference. Writes
+/// the Keycloak `suiteLocale` attribute (→ the `locale` token claim every app reads),
+/// so the choice follows the user across the suite. Authorized by the caller's token;
+/// it can only ever change the caller's own account.
+async fn set_my_locale(
+    State(s): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SetLocale>,
+) -> Result<StatusCode, AppError> {
+    let header = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(AppError::Unauthorized)?;
+    let user = s.verifier.authorize_user(header)?;
+    let locale = body.locale.trim();
+    // A short BCP-47-ish code only (letters, digits, dash) — never write junk to the directory.
+    if locale.is_empty()
+        || locale.len() > 35
+        || !locale.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Err(AppError::BadRequest("invalid locale code"));
+    }
+    s.kc.set_user_locale(&user.sub, locale).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn require_admin(
