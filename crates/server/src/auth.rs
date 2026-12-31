@@ -18,6 +18,13 @@ pub struct Admin {
     pub sub: String,
 }
 
+/// An authenticated end-user caller: any valid realm token, no admin role required
+/// (for acting on one's own account, e.g. setting one's language).
+#[derive(Clone)]
+pub struct User {
+    pub sub: String,
+}
+
 pub struct Verifier {
     keys: HashMap<String, DecodingKey>,
     issuer: String,
@@ -82,8 +89,9 @@ impl Verifier {
         Ok(Self { keys, issuer: issuer.to_string(), admin_role })
     }
 
-    /// Validate an `Authorization: Bearer <jwt>` value and require the admin role.
-    pub fn authorize(&self, header: &str) -> Result<Admin, AppError> {
+    /// Validate an `Authorization: Bearer <jwt>` value (signature, issuer) and return
+    /// its claims. Shared by `authorize` (admin) and `authorize_user` (any user).
+    fn validate(&self, header: &str) -> Result<Claims, AppError> {
         let token = header
             .strip_prefix("Bearer ")
             .or_else(|| header.strip_prefix("bearer "))
@@ -96,10 +104,22 @@ impl Verifier {
         // A Keycloak access token's `aud` varies by client; we authorize on the realm
         // role instead, so don't reject on audience.
         v.validate_aud = false;
-        let data = decode::<Claims>(token, key, &v).map_err(|_| AppError::Unauthorized)?;
-        if !data.claims.realm_access.roles.iter().any(|r| r == &self.admin_role) {
+        Ok(decode::<Claims>(token, key, &v).map_err(|_| AppError::Unauthorized)?.claims)
+    }
+
+    /// Validate an `Authorization: Bearer <jwt>` value and require the admin role.
+    pub fn authorize(&self, header: &str) -> Result<Admin, AppError> {
+        let claims = self.validate(header)?;
+        if !claims.realm_access.roles.iter().any(|r| r == &self.admin_role) {
             return Err(AppError::Forbidden);
         }
-        Ok(Admin { sub: data.claims.sub })
+        Ok(Admin { sub: claims.sub })
+    }
+
+    /// Validate an `Authorization: Bearer <jwt>` value for a plain user (no admin role
+    /// required). The returned `sub` is the caller's own Keycloak user id — the only
+    /// account a `/v1/me/*` handler may act on.
+    pub fn authorize_user(&self, header: &str) -> Result<User, AppError> {
+        Ok(User { sub: self.validate(header)?.sub })
     }
 }
