@@ -62,8 +62,11 @@ impl Verifier {
     /// Fetch the realm's JWKS and build a verifier. Called once at startup; Keycloak
     /// key rotation is rare, and a rotation surfaces as a 401 the operator restarts on
     /// (dynamic refresh is a later refinement, as in the apps).
-    pub async fn fetch(issuer: &str, admin_role: String) -> Result<Self, AppError> {
-        let url = format!("{issuer}/protocol/openid-connect/certs");
+    /// `jwks_base` is where the keys are fetched (the in-cluster realm URL);
+    /// `issuer` is the `iss` a caller token must carry (the public realm URL).
+    /// They differ in a multi-host deploy.
+    pub async fn fetch(jwks_base: &str, issuer: &str, admin_role: String) -> Result<Self, AppError> {
+        let url = format!("{jwks_base}/protocol/openid-connect/certs");
         let http = reqwest::Client::builder()
             .build()
             .map_err(|e| AppError::Internal(anyhow::anyhow!("http client: {e}")))?;
