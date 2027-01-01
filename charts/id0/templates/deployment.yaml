@@ -32,6 +32,10 @@ spec:
               value: {{ required "keycloak.url is required" .Values.keycloak.url | quote }}
             - name: KEYCLOAK_REALM
               value: {{ .Values.keycloak.realm | quote }}
+            {{- with .Values.keycloak.issuer }}
+            - name: KEYCLOAK_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
             - name: KEYCLOAK_ADMIN_CLIENT_ID
               value: {{ .Values.keycloak.adminClientId | quote }}
             - name: ID0_ADMIN_ROLE

@@ -21,6 +21,11 @@ keycloak:
   url: ""
   # The realm id0 administers.
   realm: forkable
+  # Public OIDC issuer a caller's token must carry in `iss` (the browser-reachable
+  # Keycloak), when it differs from `url` — e.g. a multi-host deploy where `url` is
+  # the in-cluster service but users sign in at https://id.<domain>. Empty => derived
+  # from `url` + `realm` (single-host / dev).
+  issuer: ""
   # A confidential Keycloak client whose service account holds realm-admin (and
   # whose default client scopes include `kc-admin-api`, required by Keycloak 26.x
   # to reach the admin REST API). id0 authenticates as this client

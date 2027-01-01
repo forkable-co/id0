@@ -35,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
         cfg.admin_client_secret.clone(),
     )?);
 
-    let verifier = Arc::new(auth::Verifier::fetch(&issuer, cfg.admin_role.clone()).await?);
+    let verifier = Arc::new(auth::Verifier::fetch(&issuer, &cfg.token_issuer, cfg.admin_role.clone()).await?);
     tracing::info!(
         "id0 identity-api ready: realm {} at {} (admin role '{}')",
         cfg.realm,
